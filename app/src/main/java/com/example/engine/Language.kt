@@ -13,10 +13,15 @@ enum class Language(
   TYPESCRIPT("TypeScript", "ts", "TS", "//"),
   JSX("React JSX", "jsx", "JSX", "//"),
   VUE("Vue SFC", "vue", "VUE", "//"),
+  PYTHON("Python", "py", "PY", "#"),
+  CPP("C++", "cpp", "C++", "//"),
   JSON("JSON", "json", "JSON", "");
 
   val isMarkup: Boolean
     get() = this == HTML || this == VUE || this == JSX
+
+  val isWebPreviewable: Boolean
+    get() = this in setOf(HTML, CSS, SCSS, JAVASCRIPT, TYPESCRIPT, JSX, VUE)
 
   companion object {
     fun fromFileName(fileName: String): Language {
@@ -28,6 +33,8 @@ enum class Language(
         "ts", "mts" -> TYPESCRIPT
         "jsx", "tsx" -> JSX
         "vue" -> VUE
+        "py" -> PYTHON
+        "cpp", "cc", "cxx", "hpp", "h" -> CPP
         "json" -> JSON
         else -> JAVASCRIPT
       }

@@ -23,11 +23,33 @@ data class ImportAnalysis(
 
 object ImportOrganizer {
 
+  private val pythonStdLib = setOf(
+    "abc", "argparse", "asyncio", "base64", "bisect", "collections", "contextlib",
+    "copy", "csv", "dataclasses", "datetime", "decimal", "enum", "functools",
+    "glob", "hashlib", "heapq", "http", "inspect", "io", "itertools", "json",
+    "logging", "math", "os", "pathlib", "pickle", "platform", "random", "re",
+    "shutil", "signal", "socket", "sqlite3", "statistics", "string", "subprocess",
+    "sys", "tempfile", "textwrap", "threading", "time", "typing", "unittest",
+    "urllib", "uuid", "warnings", "weakref", "xml", "zipfile"
+  )
+
+  private val cppStlHeaders = setOf(
+    "algorithm", "array", "atomic", "bitset", "cassert", "cctype", "chrono", "cmath",
+    "condition_variable", "cstddef", "cstdint", "cstdio", "cstdlib", "cstring",
+    "deque", "exception", "filesystem", "fstream", "functional", "future", "iomanip",
+    "iosfwd", "iostream", "iterator", "limits", "list", "map", "memory", "mutex",
+    "numeric", "optional", "ostream", "queue", "random", "ranges", "regex", "set",
+    "span", "sstream", "stack", "stdexcept", "string", "string_view", "thread",
+    "tuple", "type_traits", "unordered_map", "unordered_set", "utility", "variant", "vector"
+  )
+
   fun analyze(code: String, language: Language): ImportAnalysis {
     return when (language) {
       Language.VUE -> analyzeVueImports(code)
       Language.CSS, Language.SCSS -> analyzeCssImports(code)
       Language.HTML -> analyzeHtmlHeadTags(code)
+      Language.PYTHON -> analyzePythonImports(code)
+      Language.CPP -> analyzeCppIncludes(code)
       Language.JSON -> emptyAnalysis(code)
       Language.JAVASCRIPT, Language.TYPESCRIPT, Language.JSX -> analyzeEsModuleImports(code, "")
     }
@@ -55,7 +77,6 @@ object ImportOrganizer {
     val scriptBody = scriptMatch.groupValues[2]
     val scriptClose = scriptMatch.groupValues[3]
 
-    // Template & full file outside <script> can reference imported Vue components and helpers
     val templateContext = code.removeRange(scriptMatch.range)
     val scriptLineOffset = code.substring(0, scriptMatch.range.first + scriptOpen.length).count { it == '\n' }
     val scriptCharOffset = scriptMatch.range.first + scriptOpen.length
@@ -102,16 +123,10 @@ object ImportOrganizer {
 
     for (stmt in statements) {
       val normalized = stmt.rawLine.trim()
-      if (!seenRaw.add(normalized)) {
-        duplicates.add(stmt)
-      }
+      if (!seenRaw.add(normalized)) duplicates.add(stmt)
       if (!stmt.isSideEffectOnly && !stmt.isWildcard && stmt.symbols.isNotEmpty()) {
-        val anyUsed = stmt.symbols.any { symbol ->
-          isSymbolUsedInWebCode(symbol, combinedUsageText)
-        }
-        if (!anyUsed) {
-          unused.add(stmt)
-        }
+        val anyUsed = stmt.symbols.any { symbol -> isSymbolUsedInWebCode(symbol, combinedUsageText) }
+        if (!anyUsed) unused.add(stmt)
       }
     }
 
@@ -136,7 +151,6 @@ object ImportOrganizer {
 
   private fun isSymbolUsedInWebCode(symbol: String, text: String): Boolean {
     if (Regex("""\b${Regex.escape(symbol)}\b""").containsMatchIn(text)) return true
-    // In Vue templates, PascalCase component `UserCard` can be used as `<user-card>`
     val kebab = symbol.replace(Regex("([a-z0-9])([A-Z])"), "$1-$2").lowercase()
     return kebab != symbol.lowercase() && Regex("""<\s*${Regex.escape(kebab)}\b""").containsMatchIn(text)
   }
@@ -228,7 +242,7 @@ object ImportOrganizer {
       stripHtmlComments(extraUsageContext)
 
     val mergedNamedByModule = linkedMapOf<String, MutableSet<String>>()
-    val otherEntries = mutableListOf<Pair<String, String>>() // modulePath to formattedLine
+    val otherEntries = mutableListOf<Pair<String, String>>()
 
     for (stmt in statements) {
       val trimmed = stmt.rawLine.trim()
@@ -287,18 +301,218 @@ object ImportOrganizer {
     val result = mutableListOf<String>()
     val preserveLeadingNewline = scriptCode.startsWith("\n")
     var restStart = 0
-    while (restStart < bodyLines.size && bodyLines[restStart].isBlank()) {
-      restStart++
-    }
+    while (restStart < bodyLines.size && bodyLines[restStart].isBlank()) restStart++
     if (preserveLeadingNewline) result.add("")
     if (groupedImports.isNotEmpty()) {
       result.addAll(groupedImports)
       if (restStart < bodyLines.size) result.add("")
     }
-    if (restStart < bodyLines.size) {
-      result.addAll(bodyLines.subList(restStart, bodyLines.size))
-    }
+    if (restStart < bodyLines.size) result.addAll(bodyLines.subList(restStart, bodyLines.size))
     return result.joinToString("\n")
+  }
+
+  private fun analyzePythonImports(code: String): ImportAnalysis {
+    val lines = code.lines()
+    val statements = mutableListOf<ImportStatement>()
+    var offset = 0
+    for ((idx, line) in lines.withIndex()) {
+      val trimmed = line.trim()
+      val endOffset = offset + line.length
+      val fromMatch = Regex("""^from\s+(\S+)\s+import\s+(.+)$""").matchEntire(trimmed)
+      val importMatch = Regex("""^import\s+(.+)$""").matchEntire(trimmed)
+      if (fromMatch != null) {
+        val mod = fromMatch.groupValues[1].trim()
+        val itemsPart = fromMatch.groupValues[2].trim()
+        val isWildcard = itemsPart == "*"
+        val symbols = if (isWildcard) emptyList() else itemsPart.split(",").mapNotNull { part ->
+          val p = part.trim()
+          if (p.isEmpty()) null else if (" as " in p) p.substringAfter(" as ").trim() else p
+        }
+        statements.add(ImportStatement(idx, line, offset, endOffset, symbols, mod, isWildcard = isWildcard))
+      } else if (importMatch != null) {
+        val itemsPart = importMatch.groupValues[1].trim()
+        val symbols = itemsPart.split(",").mapNotNull { part ->
+          val p = part.trim()
+          if (p.isEmpty()) null else if (" as " in p) p.substringAfter(" as ").trim() else p.substringBefore('.')
+        }
+        statements.add(ImportStatement(idx, line, offset, endOffset, symbols, itemsPart))
+      }
+      offset = endOffset + 1
+    }
+    if (statements.isEmpty()) return emptyAnalysis(code)
+
+    val importLineIndices = statements.map { it.lineIndex }.toSet()
+    val bodyLines = lines.filterIndexed { index, _ -> index !in importLineIndices }
+    val strippedBody = stripPythonCommentsAndStrings(bodyLines.joinToString("\n"))
+
+    val seenRaw = mutableSetOf<String>()
+    val duplicates = mutableListOf<ImportStatement>()
+    val unused = mutableListOf<ImportStatement>()
+    for (stmt in statements) {
+      if (!seenRaw.add(stmt.rawLine.trim())) duplicates.add(stmt)
+      if (!stmt.isWildcard && stmt.symbols.isNotEmpty()) {
+        val anyUsed = stmt.symbols.any { sym -> Regex("""\b${Regex.escape(sym)}\b""").containsMatchIn(strippedBody) }
+        if (!anyUsed) unused.add(stmt)
+      }
+    }
+
+    val mergedFrom = linkedMapOf<String, MutableSet<String>>()
+    val plainImports = mutableListOf<Pair<String, String>>()
+    val wildcardFroms = mutableListOf<Pair<String, String>>()
+
+    for (stmt in statements) {
+      val trimmed = stmt.rawLine.trim()
+      val fromMatch = Regex("""^from\s+(\S+)\s+import\s+(.+)$""").matchEntire(trimmed)
+      if (fromMatch != null) {
+        val mod = fromMatch.groupValues[1].trim()
+        val itemsPart = fromMatch.groupValues[2].trim()
+        if (itemsPart == "*") {
+          wildcardFroms.add(mod to "from $mod import *")
+        } else {
+          val parts = itemsPart.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+          val usedParts = parts.filter { p ->
+            val sym = if (" as " in p) p.substringAfter(" as ").trim() else p
+            Regex("""\b${Regex.escape(sym)}\b""").containsMatchIn(strippedBody)
+          }
+          if (usedParts.isNotEmpty()) mergedFrom.getOrPut(mod) { linkedSetOf() }.addAll(usedParts)
+        }
+      } else {
+        val anyUsed = stmt.symbols.any { sym -> Regex("""\b${Regex.escape(sym)}\b""").containsMatchIn(strippedBody) }
+        if (anyUsed) plainImports.add(stmt.modulePath.substringBefore(' ') to trimmed)
+      }
+    }
+
+    val entries = mutableListOf<Triple<Int, String, String>>()
+    for ((mod, line) in plainImports.distinctBy { it.second }) {
+      val g = if (mod.substringBefore('.') in pythonStdLib) 0 else 1
+      entries.add(Triple(g, "0_${mod.lowercase()}", line))
+    }
+    for ((mod, specs) in mergedFrom) {
+      val g = when {
+        mod.startsWith(".") -> 2
+        mod.substringBefore('.') in pythonStdLib -> 0
+        else -> 1
+      }
+      val sortedSpecs = specs.sortedBy { it.lowercase() }.joinToString(", ")
+      entries.add(Triple(g, "1_${mod.lowercase()}", "from $mod import $sortedSpecs"))
+    }
+    for ((mod, line) in wildcardFroms.distinctBy { it.second }) {
+      val g = if (mod.startsWith(".")) 2 else if (mod.substringBefore('.') in pythonStdLib) 0 else 1
+      entries.add(Triple(g, "1_${mod.lowercase()}", line))
+    }
+
+    val grouped = listOf(0, 1, 2)
+      .map { g -> entries.filter { it.first == g }.sortedBy { it.second }.map { it.third } }
+      .filter { it.isNotEmpty() }
+      .flatMapIndexed { idx, group -> if (idx == 0) group else listOf("") + group }
+
+    var restStart = 0
+    while (restStart < bodyLines.size && bodyLines[restStart].isBlank()) restStart++
+    val rebuilt = mutableListOf<String>()
+    if (grouped.isNotEmpty()) {
+      rebuilt.addAll(grouped)
+      if (restStart < bodyLines.size) rebuilt.add("")
+    }
+    if (restStart < bodyLines.size) rebuilt.addAll(bodyLines.subList(restStart, bodyLines.size))
+    val organizedCode = rebuilt.joinToString("\n")
+
+    val first = statements.minOf { it.lineIndex }
+    val last = statements.maxOf { it.lineIndex }
+    return ImportAnalysis(
+      statements = statements,
+      unusedStatements = unused,
+      duplicateStatements = duplicates,
+      isSortedAndGrouped = organizedCode == code && unused.isEmpty() && duplicates.isEmpty(),
+      organizedCode = organizedCode,
+      diffBefore = lines.subList(first, (last + 1).coerceAtMost(lines.size)).joinToString("\n"),
+      diffAfter = if (grouped.isEmpty()) "(no imports needed)" else grouped.joinToString("\n"),
+    )
+  }
+
+  private fun analyzeCppIncludes(code: String): ImportAnalysis {
+    val lines = code.lines()
+    val statements = mutableListOf<ImportStatement>()
+    var offset = 0
+    for ((idx, line) in lines.withIndex()) {
+      val trimmed = line.trim()
+      val endOffset = offset + line.length
+      val m = Regex("""^#include\s+([<"][^>"]+[>"])\s*$""").matchEntire(trimmed)
+      if (m != null) {
+        statements.add(
+          ImportStatement(
+            lineIndex = idx,
+            rawLine = line,
+            startOffset = offset,
+            endOffset = endOffset,
+            symbols = emptyList(),
+            modulePath = m.groupValues[1],
+            isSideEffectOnly = true,
+          )
+        )
+      }
+      offset = endOffset + 1
+    }
+    if (statements.isEmpty()) return emptyAnalysis(code)
+
+    val seen = mutableSetOf<String>()
+    val duplicates = mutableListOf<ImportStatement>()
+    for (stmt in statements) {
+      if (!seen.add(stmt.rawLine.trim())) duplicates.add(stmt)
+    }
+
+    val includeLineIndices = statements.map { it.lineIndex }.toSet()
+    val bodyLines = lines.filterIndexed { index, _ -> index !in includeLineIndices }
+
+    val uniqueIncludes = statements.map { it.modulePath to "#include ${it.modulePath}" }.distinctBy { it.second }
+    val localHeaders = uniqueIncludes.filter { it.first.startsWith("\"") }
+      .sortedBy { it.first.lowercase() }.map { it.second }
+    val thirdPartyAngle = uniqueIncludes.filter {
+      it.first.startsWith("<") && it.first.removeSurrounding("<", ">") !in cppStlHeaders
+    }.sortedBy { it.first.lowercase() }.map { it.second }
+    val stlHeaders = uniqueIncludes.filter {
+      it.first.startsWith("<") && it.first.removeSurrounding("<", ">") in cppStlHeaders
+    }.sortedBy { it.first.lowercase() }.map { it.second }
+
+    val grouped = listOf(localHeaders, thirdPartyAngle, stlHeaders)
+      .filter { it.isNotEmpty() }
+      .flatMapIndexed { idx, group -> if (idx == 0) group else listOf("") + group }
+
+    // Preserve #pragma once at top if present
+    val pragmaIdx = bodyLines.indexOfFirst { it.trim() == "#pragma once" }
+    val rebuilt = mutableListOf<String>()
+    if (pragmaIdx >= 0) {
+      for (i in 0..pragmaIdx) rebuilt.add(bodyLines[i])
+      var restStart = pragmaIdx + 1
+      while (restStart < bodyLines.size && bodyLines[restStart].isBlank()) restStart++
+      if (grouped.isNotEmpty()) {
+        rebuilt.add("")
+        rebuilt.addAll(grouped)
+      }
+      if (restStart < bodyLines.size) {
+        rebuilt.add("")
+        rebuilt.addAll(bodyLines.subList(restStart, bodyLines.size))
+      }
+    } else {
+      var restStart = 0
+      while (restStart < bodyLines.size && bodyLines[restStart].isBlank()) restStart++
+      if (grouped.isNotEmpty()) {
+        rebuilt.addAll(grouped)
+        if (restStart < bodyLines.size) rebuilt.add("")
+      }
+      if (restStart < bodyLines.size) rebuilt.addAll(bodyLines.subList(restStart, bodyLines.size))
+    }
+    val organizedCode = rebuilt.joinToString("\n")
+    val first = statements.minOf { it.lineIndex }
+    val last = statements.maxOf { it.lineIndex }
+    return ImportAnalysis(
+      statements = statements,
+      unusedStatements = emptyList(),
+      duplicateStatements = duplicates,
+      isSortedAndGrouped = organizedCode == code && duplicates.isEmpty(),
+      organizedCode = organizedCode,
+      diffBefore = lines.subList(first, (last + 1).coerceAtMost(lines.size)).joinToString("\n"),
+      diffAfter = grouped.joinToString("\n"),
+    )
   }
 
   private fun analyzeCssImports(code: String): ImportAnalysis {
@@ -311,17 +525,7 @@ object ImportOrganizer {
       val m = Regex("""^@(import|use)\s+['"]?([^'";]+)['"]?.*;?$""").matchEntire(trimmed)
       if (m != null) {
         val path = m.groupValues[2].trim().trim('\'', '"')
-        statements.add(
-          ImportStatement(
-            lineIndex = idx,
-            rawLine = line,
-            startOffset = offset,
-            endOffset = endOffset,
-            symbols = emptyList(),
-            modulePath = path,
-            isSideEffectOnly = true,
-          )
-        )
+        statements.add(ImportStatement(idx, line, offset, endOffset, emptyList(), path, isSideEffectOnly = true))
       }
       offset = endOffset + 1
     }
@@ -329,11 +533,7 @@ object ImportOrganizer {
 
     val seen = mutableSetOf<String>()
     val duplicates = mutableListOf<ImportStatement>()
-    for (stmt in statements) {
-      if (!seen.add(stmt.rawLine.trim())) {
-        duplicates.add(stmt)
-      }
-    }
+    for (stmt in statements) if (!seen.add(stmt.rawLine.trim())) duplicates.add(stmt)
 
     val importLineIndices = statements.map { it.lineIndex }.toSet()
     val bodyLines = lines.filterIndexed { index, _ -> index !in importLineIndices }
@@ -376,17 +576,7 @@ object ImportOrganizer {
       val scriptMatch = Regex("""^<script\b[^>]*src=['"]([^'"]+)['"][^>]*>\s*</script>$""", RegexOption.IGNORE_CASE).matchEntire(trimmed)
       val path = linkMatch?.groupValues?.get(1) ?: scriptMatch?.groupValues?.get(1)
       if (path != null) {
-        statements.add(
-          ImportStatement(
-            lineIndex = idx,
-            rawLine = line,
-            startOffset = offset,
-            endOffset = endOffset,
-            symbols = emptyList(),
-            modulePath = path,
-            isSideEffectOnly = true,
-          )
-        )
+        statements.add(ImportStatement(idx, line, offset, endOffset, emptyList(), path, isSideEffectOnly = true))
       }
       offset = endOffset + 1
     }
@@ -394,28 +584,19 @@ object ImportOrganizer {
 
     val seen = mutableSetOf<String>()
     val duplicates = mutableListOf<ImportStatement>()
-    for (stmt in statements) {
-      if (!seen.add(stmt.rawLine.trim())) duplicates.add(stmt)
-    }
+    for (stmt in statements) if (!seen.add(stmt.rawLine.trim())) duplicates.add(stmt)
 
     val linkStmts = statements.filter { it.rawLine.trim().lowercase().startsWith("<link") }
-      .distinctBy { it.rawLine.trim() }
-      .sortedBy { it.modulePath.lowercase() }
+      .distinctBy { it.rawLine.trim() }.sortedBy { it.modulePath.lowercase() }
     val scriptStmts = statements.filter { it.rawLine.trim().lowercase().startsWith("<script") }
-      .distinctBy { it.rawLine.trim() }
-      .sortedBy { it.modulePath.lowercase() }
+      .distinctBy { it.rawLine.trim() }.sortedBy { it.modulePath.lowercase() }
 
     val orderedTags = (linkStmts + scriptStmts).map { it.rawLine }
     val originalIndices = statements.map { it.lineIndex }.sorted()
     val rebuilt = lines.toMutableList()
-    // Place sorted unique tags into the earliest slots, remove extra duplicate slots
     val toRemove = mutableSetOf<Int>()
     for ((slotIdx, lineIdx) in originalIndices.withIndex()) {
-      if (slotIdx < orderedTags.size) {
-        rebuilt[lineIdx] = orderedTags[slotIdx]
-      } else {
-        toRemove.add(lineIdx)
-      }
+      if (slotIdx < orderedTags.size) rebuilt[lineIdx] = orderedTags[slotIdx] else toRemove.add(lineIdx)
     }
     val organizedCode = rebuilt.filterIndexed { index, _ -> index !in toRemove }.joinToString("\n")
     val first = originalIndices.first()
@@ -448,6 +629,15 @@ object ImportOrganizer {
     s = s.replace(Regex(""""(?:\\.|[^"\\])*""""), " ")
     s = s.replace(Regex("""'(?:\\.|[^'\\])*'"""), " ")
     s = s.replace(Regex("""`[\s\S]*?`"""), " ")
+    return s
+  }
+
+  private fun stripPythonCommentsAndStrings(code: String): String {
+    var s = code
+    s = s.replace(Regex("""\"\"\"[\s\S]*?\"\"\""""), " ")
+    s = s.replace(Regex("""#[^\n]*"""), " ")
+    s = s.replace(Regex(""""(?:\\.|[^"\\])*""""), " ")
+    s = s.replace(Regex("""'(?:\\.|[^'\\])*'"""), " ")
     return s
   }
 

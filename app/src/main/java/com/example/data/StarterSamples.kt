@@ -4,16 +4,24 @@ import com.example.engine.Language
 
 object StarterSamples {
 
+  fun defaultFolders(now: Long = System.currentTimeMillis()): List<WorkspaceFolderEntity> = listOf(
+    WorkspaceFolderEntity(path = "src", createdAt = now),
+    WorkspaceFolderEntity(path = "styles", createdAt = now),
+    WorkspaceFolderEntity(path = "python", createdAt = now),
+    WorkspaceFolderEntity(path = "cpp", createdAt = now),
+  )
+
   fun defaultFiles(now: Long = System.currentTimeMillis()): List<CodeFileEntity> = listOf(
     CodeFileEntity(
       name = "App.vue",
+      folderPath = "src",
       languageName = Language.VUE.name,
       content = """<script setup>
 import { computed } from 'vue';
 import { unusedMixin } from './utils/legacy';
 import { ref } from 'vue';
 import UserBadge from './components/UserBadge.vue';
-import './styles/theme.css';
+import '../styles/styles.css';
 
 var apiVersion = 'v2';
 let maxTasks = 4;
@@ -53,22 +61,24 @@ const pendingCount = computed(() => {
     ),
     CodeFileEntity(
       name = "index.html",
+      folderPath = "",
       languageName = Language.HTML.name,
       content = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <title>LintCraft Web Studio</title>
-  <script src="/scripts/analytics.js" defer></script>
-  <link rel="stylesheet" href="/styles/reset.css">
-  <link rel="stylesheet" href="/styles/app.css">
-  <link rel="stylesheet" href="/styles/reset.css">
+  <script src="src/dashboard.js" defer></script>
+  <link rel="stylesheet" href="styles/styles.css">
 </head>
 <body>
   <header class="hero" style="padding: 24px">
-    <img src="/assets/banner.png">
-    <a href="https://vuejs.org" target="_blank">Vue Docs</a>
-    <button>Launch Workspace</button>
+    <div class="card">
+      <h1 class="card-title">LintCraft Studio</h1>
+      <p>Live multi-device preview, local HTTP hosting, AI coding assistant &amp; Linux shell.</p>
+      <a href="https://vuejs.org" target="_blank">Vue Docs</a>
+      <button>Launch Workspace</button>
+    </div>
   </header>
 </body>
 </html>""",
@@ -76,6 +86,7 @@ const pendingCount = computed(() => {
     ),
     CodeFileEntity(
       name = "dashboard.js",
+      folderPath = "src",
       languageName = Language.JAVASCRIPT.name,
       content = """import { formatDate } from './utils/date';
 import { unusedLogger } from './utils/legacy';
@@ -111,6 +122,7 @@ export function isHealthyScore(score) {
     ),
     CodeFileEntity(
       name = "styles.css",
+      folderPath = "styles",
       languageName = Language.CSS.name,
       content = """@import './tokens.css';
 @import 'https://fonts.googleapis.com/css2?family=Inter';
@@ -119,6 +131,7 @@ export function isHealthyScore(score) {
 .card {
   padding: 0px 16px;
   background-color: #ffffff;
+  color: #112233;
   border-radius: 12px;
 }
 
@@ -127,6 +140,68 @@ export function isHealthyScore(score) {
   margin-bottom: 0rem;
 }""",
       updatedAt = now - 180_000L,
+    ),
+    CodeFileEntity(
+      name = "analyzer.py",
+      folderPath = "python",
+      languageName = Language.PYTHON.name,
+      content = """import requests
+from typing import List
+import os
+import sys
+from typing import Optional
+
+def collect_scores(items=[]):
+    total = 0
+    for item in items:
+        if item == None:
+            continue
+        print("Scoring item:", item)
+        total += item * 42
+    if total > 100:
+        return True
+    else:
+        return False
+
+try:
+    result = collect_scores([2, 3, 4])
+    print(f"Summary ready: {result}")
+except Exception:
+    pass
+""",
+      updatedAt = now - 240_000L,
+    ),
+    CodeFileEntity(
+      name = "engine.cpp",
+      folderPath = "cpp",
+      languageName = Language.CPP.name,
+      content = """#include <vector>
+#include <iostream>
+#include <string>
+#include <iostream>
+
+using namespace std;
+
+int main() {
+    int* buffer = new int(42);
+    const char* label = NULL;
+    bool enabled = true;
+
+    if (enabled == true) {
+        cout << "LintCraft C++ Runner active: " << *buffer << endl;
+    }
+
+    try {
+        int score = (*buffer) * 2;
+        cout << "Score=" << score << endl;
+    } catch (...) {
+    }
+
+    delete buffer;
+    return 0;
+}
+""",
+      updatedAt = now - 300_000L,
     ),
   )
 
@@ -204,6 +279,22 @@ const count = ref(0);
   "name": "$cleanBase",
   "version": "1.0.0",
   "private": true
+}
+"""
+      Language.PYTHON -> """def greet_${cleanBase.lowercase()}(name: str) -> str:
+    return f"Hello from {name}!"
+
+if __name__ == "__main__":
+    message = greet_${cleanBase.lowercase()}("LintCraft")
+    print(message)
+"""
+      Language.CPP -> """#include <iostream>
+#include <string>
+
+int main() {
+    const std::string title = "$cleanBase";
+    std::cout << "Running " << title << std::endl;
+    return 0;
 }
 """
     }

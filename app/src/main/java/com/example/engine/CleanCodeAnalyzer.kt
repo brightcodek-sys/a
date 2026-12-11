@@ -117,6 +117,12 @@ object CleanCodeAnalyzer {
       Language.CSS, Language.SCSS -> {
         analyzeStyleLines(lines, lineOffsets, diagnostics)
       }
+      Language.PYTHON -> {
+        PythonAndCppRules.analyzePython(code, lines, lineOffsets, config, diagnostics)
+      }
+      Language.CPP -> {
+        PythonAndCppRules.analyzeCpp(code, lines, lineOffsets, config, diagnostics)
+      }
       Language.JSON -> {
         analyzeJsonLines(code, lines, lineOffsets, diagnostics)
       }
@@ -125,7 +131,12 @@ object CleanCodeAnalyzer {
     // 3. Long line style check (skip JSON data blobs)
     if (config.checkLineLength && language != Language.JSON) {
       for ((idx, line) in lines.withIndex()) {
-        if (line.length > config.maxLineLength && !line.trim().startsWith("import ") && !line.trim().startsWith("<link")) {
+        val trimmed = line.trim()
+        if (line.length > config.maxLineLength &&
+          !trimmed.startsWith("import ") &&
+          !trimmed.startsWith("#include") &&
+          !trimmed.startsWith("<link")
+        ) {
           diagnostics.add(
             LintDiagnostic(
               id = "long_line_$idx",

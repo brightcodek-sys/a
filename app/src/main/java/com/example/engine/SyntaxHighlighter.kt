@@ -81,6 +81,8 @@ fun highlightCode(
           }
         }
       }
+      Language.PYTHON -> highlightPython(source, palette)
+      Language.CPP -> highlightCpp(source, palette)
     }
 
     // Diagnostic underlines & subtle tint
@@ -250,5 +252,117 @@ private fun AnnotatedString.Builder.highlightJson(source: String, palette: Synta
   Regex("""("[^"]*")\s*:""").findAll(source).forEach { match ->
     val keyGroup = match.groups[1] ?: return@forEach
     addStyle(SpanStyle(color = palette.type), keyGroup.range.first, keyGroup.range.last + 1)
+  }
+}
+
+private val pythonKeywords = setOf(
+  "def", "class", "return", "if", "elif", "else", "for", "while", "break", "continue",
+  "pass", "try", "except", "finally", "raise", "with", "as", "import", "from",
+  "lambda", "yield", "async", "await", "in", "is", "not", "and", "or",
+  "True", "False", "None", "global", "nonlocal", "assert", "del", "match", "case"
+)
+
+private val cppKeywords = setOf(
+  "alignas", "alignof", "auto", "bool", "break", "case", "catch", "char", "class",
+  "const", "constexpr", "const_cast", "continue", "default", "delete", "do", "double",
+  "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false", "float",
+  "for", "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace",
+  "new", "noexcept", "nullptr", "operator", "override", "private", "protected", "public",
+  "register", "reinterpret_cast", "return", "short", "signed", "sizeof", "static",
+  "static_assert", "static_cast", "struct", "switch", "template", "this", "throw",
+  "true", "try", "typedef", "typename", "union", "unsigned", "using", "virtual",
+  "void", "volatile", "while", "NULL"
+)
+
+private fun AnnotatedString.Builder.highlightPython(source: String, palette: SyntaxPalette) {
+  // Numbers
+  Regex("""\b\d+(?:\.\d+)?\b""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.number), match.range.first, match.range.last + 1)
+  }
+
+  // Capitalized classes / types
+  Regex("""\b[A-Z][A-Za-z0-9_]*\b""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.type), match.range.first, match.range.last + 1)
+  }
+
+  // Built-in types & self/cls
+  Regex("""\b(self|cls|int|str|float|bool|list|dict|set|tuple|print|len|range|enumerate)\b""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.type), match.range.first, match.range.last + 1)
+  }
+
+  // Function calls
+  Regex("""\b([a-z_][A-Za-z0-9_]*)\s*(?=\()""").findAll(source).forEach { match ->
+    val g = match.groups[1] ?: return@forEach
+    if (g.value !in pythonKeywords) {
+      addStyle(SpanStyle(color = palette.functionCall), g.range.first, g.range.last + 1)
+    }
+  }
+
+  // Decorators @dataclass
+  Regex("""@[A-Za-z_][A-Za-z0-9_.]*""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.annotation), match.range.first, match.range.last + 1)
+  }
+
+  // Keywords
+  Regex("""\b[A-Za-z_][A-Za-z0-9_]*\b""").findAll(source).forEach { match ->
+    if (match.value in pythonKeywords) {
+      addStyle(SpanStyle(color = palette.keyword, fontWeight = FontWeight.Medium), match.range.first, match.range.last + 1)
+    }
+  }
+
+  // Strings (including triple-quoted and f-strings)
+  Regex("""""\"[\s\S]*?""\"|'''[\s\S]*?'''|[fFrRbBuU]?"(?:\\.|[^"\\])*?"|[fFrRbBuU]?'(?:\\.|[^'\\])*?'""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.string), match.range.first, match.range.last + 1)
+  }
+
+  // # Comments
+  Regex("""#[^\n]*""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic), match.range.first, match.range.last + 1)
+  }
+}
+
+private fun AnnotatedString.Builder.highlightCpp(source: String, palette: SyntaxPalette) {
+  // Numbers
+  Regex("""\b(?:0x[0-9A-Fa-f]+|\d+(?:\.\d+)?[fFlLuU]*)\b""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.number), match.range.first, match.range.last + 1)
+  }
+
+  // std:: namespace & Capitalized types
+  Regex("""\bstd::[A-Za-z_][A-Za-z0-9_]*|\b[A-Z][A-Za-z0-9_]*\b|\b(?:size_t|uint\d+_t|int\d+_t)\b""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.type), match.range.first, match.range.last + 1)
+  }
+
+  // Function calls
+  Regex("""\b([a-z_][A-Za-z0-9_]*)\s*(?=\()""").findAll(source).forEach { match ->
+    val g = match.groups[1] ?: return@forEach
+    if (g.value !in cppKeywords) {
+      addStyle(SpanStyle(color = palette.functionCall), g.range.first, g.range.last + 1)
+    }
+  }
+
+  // Keywords
+  Regex("""\b[A-Za-z_][A-Za-z0-9_]*\b""").findAll(source).forEach { match ->
+    if (match.value in cppKeywords) {
+      addStyle(SpanStyle(color = palette.keyword, fontWeight = FontWeight.Medium), match.range.first, match.range.last + 1)
+    }
+  }
+
+  // Preprocessor directives (#include, #define, #pragma)
+  Regex("""^\s*#[A-Za-z_]+""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.annotation, fontWeight = FontWeight.Medium), match.range.first, match.range.last + 1)
+  }
+  Regex("""#include\s+(<[^>]+>|"[^"]+")""").findAll(source).forEach { match ->
+    val header = match.groups[1] ?: return@forEach
+    addStyle(SpanStyle(color = palette.string), header.range.first, header.range.last + 1)
+  }
+
+  // Strings & chars
+  Regex(""""(?:\\.|[^"\\])*?"|'(?:\\.|[^'\\])*?'""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.string), match.range.first, match.range.last + 1)
+  }
+
+  // Comments
+  Regex("""//[^\n]*|/\*[\s\S]*?\*/""").findAll(source).forEach { match ->
+    addStyle(SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic), match.range.first, match.range.last + 1)
   }
 }

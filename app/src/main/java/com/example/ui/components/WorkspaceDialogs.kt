@@ -62,190 +62,22 @@ import com.example.engine.Language
 import com.example.engine.LintConfig
 import com.example.ui.theme.LocalIdeColors
 
-@Composable
-fun WorkspaceExplorerSheetContent(
-  files: List<CodeFileEntity>,
-  activeFileId: Long?,
-  fileScores: Map<Long, Int>,
-  onSelectFile: (Long) -> Unit,
-  onCreateNewFile: () -> Unit,
-  onDeleteFile: (Long) -> Unit,
-  onResetSamples: () -> Unit,
-) {
-  val ideColors = LocalIdeColors.current
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = 8.dp),
-  ) {
-    // Hero banner artwork
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(128.dp)
-        .clip(RoundedCornerShape(16.dp))
-        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
-    ) {
-      Image(
-        painter = painterResource(id = R.drawable.img_ide_banner_1796937520200),
-        contentDescription = stringResource(R.string.desc_ide_banner),
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.matchParentSize(),
-      )
-      Box(
-        modifier = Modifier
-          .matchParentSize()
-          .background(
-            Brush.verticalGradient(
-              listOf(Color.Transparent, Color(0xCC0D1117))
-            )
-          )
-      )
-      Column(
-        modifier = Modifier
-          .align(Alignment.BottomStart)
-          .padding(14.dp),
-      ) {
-        Text(
-          text = "Workspace Explorer",
-          style = MaterialTheme.typography.titleMedium,
-          color = Color.White,
-        )
-        val avgScore = if (fileScores.isEmpty()) 100 else fileScores.values.average().toInt()
-        Text(
-          text = "${files.size} files • Average clean score $avgScore%",
-          style = MaterialTheme.typography.bodyMedium,
-          color = Color(0xFFD0D7DE),
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    Row(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Button(
-        onClick = onCreateNewFile,
-        modifier = Modifier
-          .weight(1f)
-          .testTag("workspace_new_file_button"),
-      ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("New File")
-      }
-      OutlinedButton(
-        onClick = onResetSamples,
-        modifier = Modifier.testTag("workspace_reset_samples_button"),
-      ) {
-        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("Reset Samples")
-      }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-
-    LazyColumn(
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-      contentPadding = PaddingValues(bottom = 24.dp),
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      items(files, key = { it.id }) { file ->
-        val isActive = file.id == activeFileId
-        val lang = Language.fromFileName(file.name)
-        val score = fileScores[file.id] ?: 100
-        val lineCount = file.content.lines().size
-        val scoreColor = when {
-          score >= 85 -> ideColors.cleanGreen
-          score >= 60 -> ideColors.warnAmber
-          else -> ideColors.errorCoral
-        }
-        Surface(
-          color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-          else MaterialTheme.colorScheme.surfaceVariant,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .border(
-              width = if (isActive) 1.dp else 0.5.dp,
-              color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-              shape = RoundedCornerShape(12.dp),
-            )
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onSelectFile(file.id) },
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-          ) {
-            Surface(
-              color = MaterialTheme.colorScheme.background,
-              shape = RoundedCornerShape(6.dp),
-            ) {
-              Text(
-                text = lang.shortTag,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = file.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                text = "${lang.displayName} • $lineCount lines",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Surface(
-              color = scoreColor.copy(alpha = 0.16f),
-              shape = RoundedCornerShape(8.dp),
-            ) {
-              Text(
-                text = "$score%",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = scoreColor,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              )
-            }
-            if (files.size > 1) {
-              IconButton(onClick = { onDeleteFile(file.id) }) {
-                Icon(
-                  imageVector = Icons.Rounded.DeleteOutline,
-                  contentDescription = "Delete ${file.name}",
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NewFileDialog(
+  defaultFolderPath: String = "",
   onDismiss: () -> Unit,
-  onCreate: (name: String, language: Language) -> Unit,
+  onCreate: (name: String, language: Language, folderPath: String) -> Unit,
 ) {
   var fileName by remember { mutableStateOf("Widget") }
+  var folderPath by remember { mutableStateOf(defaultFolderPath) }
   var selectedLanguage by remember { mutableStateOf(Language.VUE) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Create Web File", style = MaterialTheme.typography.titleMedium) },
+    title = { Text("Create Source File", style = MaterialTheme.typography.titleMedium) },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
           value = fileName,
           onValueChange = { fileName = it },
@@ -260,7 +92,14 @@ fun NewFileDialog(
             .fillMaxWidth()
             .testTag("new_file_name_input"),
         )
-        Text("Web Language", style = MaterialTheme.typography.labelMedium)
+        OutlinedTextField(
+          value = folderPath,
+          onValueChange = { folderPath = it },
+          label = { Text("Folder (optional, e.g. src/utils)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Language", style = MaterialTheme.typography.labelMedium)
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -277,7 +116,7 @@ fun NewFileDialog(
     },
     confirmButton = {
       Button(
-        onClick = { onCreate(fileName, selectedLanguage) },
+        onClick = { onCreate(fileName, selectedLanguage, folderPath) },
         modifier = Modifier.testTag("confirm_create_file_button"),
       ) {
         Text("Create")
@@ -287,6 +126,128 @@ fun NewFileDialog(
       TextButton(onClick = onDismiss) {
         Text("Cancel")
       }
+    },
+  )
+}
+
+@Composable
+fun NewFolderDialog(
+  parentPath: String,
+  onDismiss: () -> Unit,
+  onCreate: (folderName: String) -> Unit,
+) {
+  var folderName by remember { mutableStateOf("components") }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("New Folder", style = MaterialTheme.typography.titleMedium) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = if (parentPath.isBlank()) "Inside workspace root" else "Inside /$parentPath",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = folderName,
+          onValueChange = { folderName = it },
+          label = { Text("Folder name") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("new_folder_name_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { if (folderName.isNotBlank()) onCreate(folderName.trim()) },
+        modifier = Modifier.testTag("confirm_create_folder_button"),
+      ) {
+        Text("Create")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RenameMoveFileDialog(
+  file: CodeFileEntity,
+  availableFolders: List<String>,
+  onDismiss: () -> Unit,
+  onSave: (newName: String, newFolder: String) -> Unit,
+) {
+  var newName by remember { mutableStateOf(file.name) }
+  var newFolder by remember { mutableStateOf(file.folderPath) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Modify File", style = MaterialTheme.typography.titleMedium) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = newName,
+          onValueChange = { newName = it },
+          label = { Text("File name") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = newFolder,
+          onValueChange = { newFolder = it },
+          label = { Text("Folder path (empty = root)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        if (availableFolders.size > 1) {
+          Text("Quick folders", style = MaterialTheme.typography.labelMedium)
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            availableFolders.forEach { folder ->
+              FilterChip(
+                selected = newFolder == folder,
+                onClick = { newFolder = folder },
+                label = { Text(if (folder.isBlank()) "root" else folder) },
+              )
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(onClick = { onSave(newName, newFolder) }) { Text("Save") }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
+}
+
+@Composable
+fun RenameFolderDialog(
+  oldPath: String,
+  onDismiss: () -> Unit,
+  onRename: (newPath: String) -> Unit,
+) {
+  var newPath by remember { mutableStateOf(oldPath) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Rename or Move Folder", style = MaterialTheme.typography.titleMedium) },
+    text = {
+      OutlinedTextField(
+        value = newPath,
+        onValueChange = { newPath = it },
+        label = { Text("Folder path") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    },
+    confirmButton = {
+      Button(onClick = { if (newPath.isNotBlank()) onRename(newPath.trim()) }) { Text("Save") }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
     },
   )
 }

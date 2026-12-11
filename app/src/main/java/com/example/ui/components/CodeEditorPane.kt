@@ -99,6 +99,8 @@ fun FileTabStrip(
           Language.JSX -> Color(0xFF22D3EE)
           Language.VUE -> ideColors.cleanGreen
           Language.JSON -> MaterialTheme.colorScheme.tertiary
+          Language.PYTHON -> Color(0xFF3B82F6)
+          Language.CPP -> ideColors.refactorViolet
         }
         val tabBg by animateColorAsState(
           targetValue = if (isActive) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
@@ -197,8 +199,10 @@ fun FileTabStrip(
 @Composable
 fun LiveLintStatusStrip(
   analysis: AnalysisResult,
+  prettierEnabled: Boolean,
   onOpenProblems: () -> Unit,
   onOrganizeImports: () -> Unit,
+  onFormatPrettier: () -> Unit,
   onFixAllSafe: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -311,6 +315,35 @@ fun LiveLintStatusStrip(
             style = MaterialTheme.typography.labelMedium,
             color = if (importsDirty) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+
+      // Prettier Format Action
+      if (prettierEnabled) {
+        Surface(
+          color = ideColors.refactorViolet.copy(alpha = 0.14f),
+          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier
+            .clickable { onFormatPrettier() }
+            .testTag("prettier_format_chip"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AutoFixHigh,
+              contentDescription = "Format with Prettier",
+              tint = ideColors.refactorViolet,
+              modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = "Prettier",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = ideColors.refactorViolet,
+            )
+          }
         }
       }
 
@@ -566,6 +599,26 @@ fun DeveloperSymbolToolbar(
         "=>" to "=>",
         "===" to "===",
         "``" to "` `",
+        "// " to "//",
+      )
+      Language.PYTHON -> listOf(
+        "    " to "Tab",
+        "def " to "def",
+        "():" to "():",
+        "is None" to "is None",
+        "f\"\"" to "f\"\"",
+        "[]" to "[ ]",
+        "{}" to "{ }",
+        "# " to "#",
+      )
+      Language.CPP -> listOf(
+        "    " to "Tab",
+        "#include <>" to "#include",
+        "std::" to "std::",
+        "nullptr" to "nullptr",
+        "{}" to "{ }",
+        "()" to "( )",
+        "<<" to "<<",
         "// " to "//",
       )
     }
