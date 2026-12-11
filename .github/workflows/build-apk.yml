@@ -1,0 +1,75 @@
+name: Build LintCraft APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Test & Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Generate debug keystore if missing
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Run unit tests and build APK
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:testDebugUnitTest --tests "com.example.CleanCodeAnalyzerTest" :app:assembleDebug
+          else
+            gradle :app:testDebugUnitTest --tests "com.example.CleanCodeAnalyzerTest" :app:assembleDebug
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk LintCraft-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LintCraft-debug-apk
+          path: LintCraft-debug.apk
+
+      - name: Publish APK to latest-apk Release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release upload latest-apk LintCraft-debug.apk --clobber
+          else
+            gh release create latest-apk LintCraft-debug.apk \
+              --title "LintCraft Latest Debug APK" \
+              --notes "Automated debug APK build for direct Android installation." \
+              --prerelease
+          fi

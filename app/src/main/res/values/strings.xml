@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">LintCraft</string>
+    <string name="action_organize_imports">Organize Imports</string>
+    <string name="action_fix_all">Fix Safe Issues</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_files">Workspace Files</string>
+    <string name="action_rules">Lint Rules</string>
+    <string name="action_new_file">New File</string>
+    <string name="action_quick_fix">Quick Fix</string>
+    <string name="action_preview_diff">Preview Diff</string>
+    <string name="action_hide_diff">Hide Diff</string>
+    <string name="label_problems">Problems &amp; Refactorings</string>
+    <string name="label_clean_score">Clean Score</string>
+    <string name="label_all_clean">Zero issues — spotless code!</string>
+    <string name="desc_ide_banner">LintCraft IDE workspace artwork</string>
+</resources>
